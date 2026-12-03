@@ -780,5 +780,300 @@ class TestOmsDashboardUI(unittest.TestCase):
         self.assertIn("SLA Adherence %", scorecard_df.columns)
         self.assertIn("Total Assigned", scorecard_df.columns)
 
+    def test_zone_zc_approval_enrichment_and_data_quality_filters(self):
+        from core.oms_converter import TARGET_OMS_COLUMNS
+        from views.oms_dashboard import enrich_oms_dashboard_df
+
+        raw_rows = [
+            {
+                "Ticket ID": "EX-2026-1001",
+                "Ticket Source": "Exotel",
+                "Status": "Closed",
+                "Call Type": "Inbound",
+                "Customer Phone": "+911234567890",
+                "Call SID": "CA1",
+                "Issue Category": "Hardware",
+                "Issue Subcategory": "Gun Fault",
+                "Department": "O&M",
+                "Asset": "Charger A",
+                "Station": "MH | Mumbai | Site A",
+                "Assigned To": "Eng 1",
+                "Created By": "Agent 1",
+                "Created At": "20 Nov 2026, 10:00:00 AM",
+                "Updated At": "21 Nov 2026, 10:00:00 AM",
+                "Location": "Mumbai",
+                "Priority": "High",
+                "Ticket Type": "EXOTEL",
+                "Asset ID": "A-1",
+                "Charger": "CHG-1",
+                "Acknowledgement SLA Deadline": "21 Nov 2026, 10:00:00 AM",
+                "Resolution SLA Deadline": "22 Nov 2026, 10:00:00 AM",
+                "SLA Breached": "No",
+                "Closed At": "21 Nov 2026, 12:00:00 PM",
+                "Is Reverted": False,
+                "Reverted At": None,
+                "Issue Title": "Gun Fault",
+                "Creator's Department": "CET",
+                "Acknowledged On": "20 Nov 2026, 11:00:00 AM",
+                "Acknowledgement SLA Status": "Acknowledged",
+                "Resolution Note": "Done",
+                "Assigned At": "20 Nov 2026, 10:15:00 AM",
+                "In Progress Status Time": "20 Nov 2026, 11:30:00 AM",
+                "Hold Status Time": None,
+                "Resolved At Time": "21 Nov 2026, 11:00:00 AM",
+                "Restored At Time": "21 Nov 2026, 11:00:00 AM",
+                "Approval Requested At Time": "21 Nov 2026, 09:00:00 AM",
+                "Approval Accepted At Time": "21 Nov 2026, 10:00:00 AM",
+                "CET Approval Requested At Time": "21 Nov 2026, 10:00:00 AM",
+                "CET Approval Accepted At Time": "21 Nov 2026, 10:30:00 AM",
+            },
+            {
+                "Ticket ID": "EX-2026-1002",
+                "Ticket Source": "Exotel",
+                "Status": "Pending CET Approval",
+                "Call Type": "Inbound",
+                "Customer Phone": "+911234567891",
+                "Call SID": "CA2",
+                "Issue Category": "Network",
+                "Issue Subcategory": "Offline",
+                "Department": "O&M",
+                "Asset": "Charger B",
+                "Station": "KA | Bengaluru | Site B",
+                "Assigned To": "Eng 2",
+                "Created By": "Agent 1",
+                "Created At": "20 Nov 2026, 10:00:00 AM",
+                "Updated At": "21 Nov 2026, 10:00:00 AM",
+                "Location": "Bengaluru",
+                "Priority": "Medium",
+                "Ticket Type": "EXOTEL",
+                "Asset ID": "A-2",
+                "Charger": None,
+                "Acknowledgement SLA Deadline": "21 Nov 2026, 10:00:00 AM",
+                "Resolution SLA Deadline": "22 Nov 2026, 10:00:00 AM",
+                "SLA Breached": "Yes",
+                "Closed At": None,
+                "Is Reverted": False,
+                "Reverted At": None,
+                "Issue Title": "Offline",
+                "Creator's Department": "CET",
+                "Acknowledged On": "20 Nov 2026, 11:00:00 AM",
+                "Acknowledgement SLA Status": "Acknowledged",
+                "Resolution Note": None,
+                "Assigned At": "20 Nov 2026, 10:15:00 AM",
+                "In Progress Status Time": None,
+                "Hold Status Time": None,
+                "Resolved At Time": None,
+                "Restored At Time": None,
+                "Approval Requested At Time": "21 Nov 2026, 09:00:00 AM",
+                "Approval Accepted At Time": "21 Nov 2026, 10:00:00 AM",
+                "CET Approval Requested At Time": "21 Nov 2026, 10:00:00 AM",
+                "CET Approval Accepted At Time": None,
+            },
+            {
+                "Ticket ID": "EX-2026-1003",
+                "Ticket Source": "Exotel",
+                "Status": "Open",
+                "Call Type": "Inbound",
+                "Customer Phone": "+911234567892",
+                "Call SID": "CA3",
+                "Issue Category": "Hardware",
+                "Issue Subcategory": "Power",
+                "Department": "O&M",
+                "Asset": None,
+                "Station": None,
+                "Assigned To": "Eng 3",
+                "Created By": "Agent 1",
+                "Created At": "20 Nov 2026, 10:00:00 AM",
+                "Updated At": "21 Nov 2026, 10:00:00 AM",
+                "Location": None,
+                "Priority": "Low",
+                "Ticket Type": "EXOTEL",
+                "Asset ID": None,
+                "Charger": None,
+                "Acknowledgement SLA Deadline": "21 Nov 2026, 10:00:00 AM",
+                "Resolution SLA Deadline": "22 Nov 2026, 10:00:00 AM",
+                "SLA Breached": "No",
+                "Closed At": None,
+                "Is Reverted": False,
+                "Reverted At": None,
+                "Issue Title": "Power",
+                "Creator's Department": "CET",
+                "Acknowledged On": None,
+                "Acknowledgement SLA Status": None,
+                "Resolution Note": None,
+                "Assigned At": "20 Nov 2026, 10:15:00 AM",
+                "In Progress Status Time": None,
+                "Hold Status Time": None,
+                "Resolved At Time": None,
+                "Restored At Time": None,
+                "Approval Requested At Time": None,
+                "Approval Accepted At Time": None,
+                "CET Approval Requested At Time": None,
+                "CET Approval Accepted At Time": None,
+            },
+        ]
+        raw_df = pd.DataFrame(raw_rows)
+        enriched = enrich_oms_dashboard_df(raw_df)
+        self.assertEqual(list(enriched["Zone"]), ["West", "South", "Unmapped"])
+        self.assertEqual(
+            list(enriched["ZC-Approval"]),
+            ["CET Approved", "Pending CET Approval", "No Approval / N/A"],
+        )
+        self.assertEqual(enriched.loc[0, "Data Quality"], "Complete (Clean)")
+        self.assertIn("Missing Charger", enriched.loc[1, "Data Quality"])
+        self.assertIn("Unmapped Zone", enriched.loc[2, "Data Quality"])
+        self.assertIn("Missing Station", enriched.loc[2, "Data Quality"])
+
+        at = self._new_app()
+        self._upload_oms_and_set_today(
+            at,
+            "raw_oms.xlsx",
+            _df_to_xlsx_bytes(raw_df),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            date(2026, 11, 25),
+        )
+        self.assertEqual(len(at.exception), 0)
+        # Canonical export schema remains strictly TARGET_OMS_COLUMNS
+        self.assertEqual(list(at.session_state["oms_dash_df"].columns), list(TARGET_OMS_COLUMNS))
+
+        # Zone, ZC-Approval, and Data Quality filters are populated and active
+        self.assertEqual(set(at.multiselect(key="oms_dash_filter_zones").options), {"South", "Unmapped", "West"})
+        self.assertIn("Pending CET Approval", at.multiselect(key="oms_dash_filter_zc").options)
+        self.assertIn("Unmapped Zone", at.multiselect(key="oms_dash_filter_quality").options)
+        self.assertIn("Complete (Clean)", at.multiselect(key="oms_dash_filter_quality").options)
+
+        # Filter to Complete (Clean) -> only 1 ticket shown in Ticket Tracker
+        at.multiselect(key="oms_dash_filter_quality").select("Complete (Clean)").run()
+        self.assertEqual(len(at.exception), 0)
+        tracker_df = next(
+            (d.value for d in at.dataframe if "Ticket ID" in d.value.columns and "Data Quality" in d.value.columns),
+            None,
+        )
+        self.assertIsNotNone(tracker_df)
+        self.assertEqual(list(tracker_df["Ticket ID"]), ["EX-2026-1001"])
+
+    def test_raw_dump_preserves_actual_zc_approval_and_zone_in_dashboard_filters(self):
+        from core.oms_converter import TARGET_OMS_COLUMNS
+
+        raw_df = pd.DataFrame(
+            [
+                {
+                    "Ticket ID": "EX-2026-3769",
+                    "Ticket Source": "Exotel",
+                    "Status": "Pending CET Approval",
+                    "Call Type": "incoming",
+                    "Customer Phone": "7983292658",
+                    "Call SID": "CA1",
+                    "Issue Category": "Charger",
+                    "Issue Subcategory": "Others [O&M]",
+                    "Department": "O&M",
+                    "Asset": None,
+                    "Station": "UP | Agra | Courtyard By Marriott",
+                    "Assigned To": "Sarfraj Rain",
+                    "Created By": "Rahul Mehta",
+                    "Created At": "29 Sept 2026, 05:39:19 PM",
+                    "Updated At": "03 Dec 2026, 09:39:51 AM",
+                    "Location": "Agra",
+                    "Priority": "Low",
+                    "Ticket Type": "EXOTEL",
+                    "Asset ID": None,
+                    "Charger": "UP0176",
+                    "Acknowledgement SLA Deadline": "04 Oct 2026, 01:53:58 AM",
+                    "Resolution SLA Deadline": "07 Oct 2026, 09:37:04 AM",
+                    "SLA Breached": "No",
+                    "Closed At": None,
+                    "Is Reverted": "No",
+                    "Reverted At": None,
+                    "Issue Title": "Incoming Call",
+                    "Creator's Department": "CET",
+                    "Acknowledged On": "03 Oct 2026, 09:37:04 AM",
+                    "Acknowledgement SLA Status": "Acknowledged",
+                    "Resolution Note": None,
+                    "Assigned At": "02 Oct 2026, 11:53:57 PM",
+                    "In Progress Status Time": "03 Oct 2026, 09:37:04 AM",
+                    "Hold Status Time": None,
+                    "Resolved At Time": None,
+                    "Restored At Time": "30 Nov 2026, 02:21:38 PM",
+                    "Approval Requested At Time": "30 Nov 2026, 02:21:38 PM",
+                    "Approval Accepted At Time": "03 Dec 2026, 09:39:51 AM",
+                    "CET Approval Requested At Time": "03 Dec 2026, 09:39:51 AM",
+                    "CET Approval Accepted At Time": None,
+                    "Zone": "North",
+                    "Zc-Approval": "DhavalKumar Chauhan",
+                },
+                {
+                    "Ticket ID": "EX-2026-3842",
+                    "Ticket Source": "Exotel",
+                    "Status": "Closed",
+                    "Call Type": "incoming",
+                    "Customer Phone": "9860491434",
+                    "Call SID": "CA2",
+                    "Issue Category": "Charger",
+                    "Issue Subcategory": "Network",
+                    "Department": "O&M",
+                    "Asset": None,
+                    "Station": "MH | Andheri | Times Square",
+                    "Assigned To": "Suraj Gurav",
+                    "Created By": "Rahul Mehta",
+                    "Created At": "29 Sept 2026, 06:03:24 PM",
+                    "Updated At": "02 Dec 2026, 04:03:57 PM",
+                    "Location": "Mumbai",
+                    "Priority": "High",
+                    "Ticket Type": "EXOTEL",
+                    "Asset ID": None,
+                    "Charger": "MH0418",
+                    "Acknowledgement SLA Deadline": "30 Sept 2026, 06:06:01 PM",
+                    "Resolution SLA Deadline": "01 Oct 2026, 10:46:42 PM",
+                    "SLA Breached": "No",
+                    "Closed At": "02 Dec 2026, 04:03:56 PM",
+                    "Is Reverted": "No",
+                    "Reverted At": None,
+                    "Issue Title": "Incoming Call",
+                    "Creator's Department": "CET",
+                    "Acknowledged On": "30 Sept 2026, 10:46:42 AM",
+                    "Acknowledgement SLA Status": "Acknowledged",
+                    "Resolution Note": "Restarted",
+                    "Assigned At": "29 Sept 2026, 06:06:01 PM",
+                    "In Progress Status Time": "30 Sept 2026, 10:46:42 AM",
+                    "Hold Status Time": None,
+                    "Resolved At Time": "30 Sept 2026, 05:06:44 PM",
+                    "Restored At Time": "01 Dec 2026, 12:14:19 PM",
+                    "Approval Requested At Time": "01 Dec 2026, 12:14:19 PM",
+                    "Approval Accepted At Time": "01 Dec 2026, 05:45:56 PM",
+                    "CET Approval Requested At Time": "01 Dec 2026, 05:45:56 PM",
+                    "CET Approval Accepted At Time": "02 Dec 2026, 04:03:56 PM",
+                    "Zone": 0,
+                    "Zc-Approval": "Prasun Mishra",
+                },
+            ]
+        )
+
+        at = self._new_app()
+        self._upload_oms_and_set_today(
+            at,
+            "OMSDUMP-3-12-2026.xlsx",
+            _df_to_xlsx_bytes(raw_df),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            date(2026, 12, 3),
+        )
+        self.assertEqual(len(at.exception), 0)
+        self.assertEqual(list(at.session_state["oms_dash_df"].columns), list(TARGET_OMS_COLUMNS))
+
+        zc_options = set(at.multiselect(key="oms_dash_filter_zc").options)
+        self.assertEqual(zc_options, {"DhavalKumar Chauhan", "Prasun Mishra"})
+
+        zone_options = set(at.multiselect(key="oms_dash_filter_zones").options)
+        self.assertEqual(zone_options, {"North", "West"})
+
+        at.multiselect(key="oms_dash_filter_zc").select("Prasun Mishra").run()
+        self.assertEqual(len(at.exception), 0)
+        tracker_df = next(
+            (d.value for d in at.dataframe if "Ticket ID" in d.value.columns and "ZC-Approval" in d.value.columns),
+            None,
+        )
+        self.assertIsNotNone(tracker_df)
+        self.assertEqual(list(tracker_df["Ticket ID"]), ["EX-2026-3842"])
+        self.assertEqual(list(tracker_df["ZC-Approval"]), ["Prasun Mishra"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,10 +27,12 @@ _OMS_DASH_FILTER_KEYS: tuple[str, ...] = (
     "oms_dash_filter_pill",
     "oms_dash_filter_search",
     "oms_dash_filter_zones",
+    "oms_dash_filter_zc",
     "oms_dash_filter_statuses",
     "oms_dash_filter_priorities",
     "oms_dash_filter_categories",
     "oms_dash_filter_sla",
+    "oms_dash_filter_quality",
 )
 
 _SEARCHABLE_COLUMNS: tuple[str, ...] = (
@@ -43,6 +45,8 @@ _SEARCHABLE_COLUMNS: tuple[str, ...] = (
     "Issue Subcategory",
     "Status",
     "Zone",
+    "ZC-Approval",
+    "Data Quality",
     "Hold Reason",
     "Priority",
 )
@@ -52,7 +56,9 @@ _TRACKER_PRIORITY_COLUMNS: tuple[str, ...] = (
     "Status",
     "Priority",
     "Zone",
+    "ZC-Approval",
     "Station",
+    "Location",
     "Charger",
     "Issue Category",
     "Issue Subcategory",
@@ -72,7 +78,192 @@ _TRACKER_PRIORITY_COLUMNS: tuple[str, ...] = (
     "Closed At",
     "Total time taken (Days)",
     "SLA Breached As per Actual (Days)",
+    "Data Quality",
 )
+
+_STATE_TO_ZONE: dict[str, str] = {
+    # North
+    "HR": "North", "UP": "North", "RJ": "North", "PB": "North",
+    "CH": "North", "UK": "North", "UA": "North", "DL": "North",
+    "JK": "North", "HP": "North", "LA": "North",
+    # West
+    "MH": "West", "GJ": "West", "GA": "West", "DD": "West",
+    "DN": "West", "DNHDD": "West",
+    # South
+    "KA": "South", "AP": "South", "TN": "South", "TS": "South",
+    "TG": "South", "KL": "South", "PY": "South", "LD": "South",
+    "AN": "South",
+    # East
+    "WB": "East", "JH": "East", "BR": "East", "OD": "East",
+    "OR": "East", "AS": "East", "SK": "East", "TR": "East",
+    "MN": "East", "ML": "East", "MZ": "East", "NL": "East",
+    "AR": "East",
+    # Central
+    "MP": "Central", "CG": "Central",
+}
+
+_CITY_TO_ZONE: dict[str, str] = {
+    # North
+    "delhi": "North", "new delhi": "North", "gurugram": "North", "gurgaon": "North",
+    "noida": "North", "greater noida": "North", "faridabad": "North", "ghaziabad": "North",
+    "jaipur": "North", "udaipur": "North", "jodhpur": "North", "kota": "North",
+    "chandigarh": "North", "mohali": "North", "panchkula": "North",
+    "lucknow": "North", "kanpur": "North", "varanasi": "North", "agra": "North",
+    "prayagraj": "North", "meerut": "North", "rampur": "North",
+    "ludhiana": "North", "amritsar": "North", "jalandhar": "North",
+    "dehradun": "North", "roorkee": "North", "haridwar": "North",
+    "shimla": "North", "jammu": "North", "srinagar": "North",
+    # West
+    "mumbai": "West", "navi mumbai": "West", "thane": "West", "pune": "West",
+    "nagpur": "West", "nashik": "West", "aurangabad": "West", "solapur": "West",
+    "kolhapur": "West", "sangamner": "West", "kudal": "West", "rajapur": "West",
+    "mauda": "West", "ahmedabad": "West", "surat": "West", "vadodara": "West",
+    "rajkot": "West", "bhavnagar": "West", "navsari": "West", "dahod": "West",
+    "vapi": "West", "gandhinagar": "West", "goa": "West", "panaji": "West",
+    # South
+    "bengaluru": "South", "bangalore": "South", "mysuru": "South", "mysore": "South",
+    "mangaluru": "South", "hubli": "South", "chennai": "South", "coimbatore": "South",
+    "madurai": "South", "salem": "South", "trichy": "South", "hyderabad": "South",
+    "secunderabad": "South", "warangal": "South", "vijayawada": "South",
+    "visakhapatnam": "South", "tirupati": "South", "guntur": "South",
+    "kochi": "South", "cochin": "South", "thiruvananthapuram": "South", "kozhikode": "South",
+    "puducherry": "South", "pondicherry": "South",
+    # East
+    "kolkata": "East", "howrah": "East", "durgapur": "East", "siliguri": "East",
+    "patna": "East", "gaya": "East", "ranchi": "East", "jamshedpur": "East",
+    "dhanbad": "East", "bhubaneswar": "East", "cuttack": "East", "puri": "East",
+    "guwahati": "East", "silchar": "East",
+    # Central
+    "bhopal": "Central", "indore": "Central", "jabalpur": "Central", "gwalior": "Central",
+    "ujjain": "Central", "julwania": "Central", "raipur": "Central", "bilaspur": "Central",
+}
+
+_SENTINEL_EMPTY = {"", "-", "--", "NAN", "NONE", "NAT", "NULL", "N/A", "NA"}
+
+
+def _is_missing_cell(val: Any) -> bool:
+    if val is None:
+        return True
+    try:
+        if pd.isna(val):
+            return True
+    except (TypeError, ValueError):
+        pass
+    return str(val).strip().upper() in _SENTINEL_EMPTY
+
+
+def _derive_zone_value(station_val: Any, location_val: Any) -> str:
+    if not _is_missing_cell(station_val):
+        st_str = str(station_val).strip()
+        if "|" in st_str:
+            prefix = st_str.split("|", 1)[0].strip().upper()
+            if prefix in _STATE_TO_ZONE:
+                return _STATE_TO_ZONE[prefix]
+    if not _is_missing_cell(location_val):
+        loc_key = str(location_val).strip().lower()
+        if loc_key in _CITY_TO_ZONE:
+            return _CITY_TO_ZONE[loc_key]
+    return "Unmapped"
+
+
+def enrich_oms_dashboard_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Enrich OMS dataframe for dashboard analytics with Zone, ZC-Approval, and Data Quality flags."""
+    out = df.copy()
+    n_rows = len(out)
+
+    station_vals = out["Station"].tolist() if "Station" in out.columns else [None] * n_rows
+    location_vals = out["Location"].tolist() if "Location" in out.columns else [None] * n_rows
+
+    # 1. Zone (use existing non-empty values or derive from Station/Location)
+    zone_col = next((c for c in out.columns if str(c).strip().lower() == "zone"), None)
+    if zone_col is not None and not all(pd.isna(z) for z in out[zone_col].tolist()):
+        existing_zones = out[zone_col].tolist()
+        resolved_zones = []
+        for z, st_v, loc_v in zip(existing_zones, station_vals, location_vals):
+            if not _is_missing_cell(z) and str(z).strip() != "0":
+                resolved_zones.append(str(z).strip())
+            else:
+                derived = _derive_zone_value(st_v, loc_v)
+                resolved_zones.append(derived if derived != "Unmapped" else "")
+        if zone_col != "Zone":
+            out = out.drop(columns=[zone_col])
+    else:
+        if zone_col is not None and zone_col != "Zone":
+            out = out.drop(columns=[zone_col])
+        resolved_zones = [
+            _derive_zone_value(st_v, loc_v)
+            for st_v, loc_v in zip(station_vals, location_vals)
+        ]
+    out["Zone"] = pd.Series(resolved_zones, index=out.index, dtype="object")
+
+    # 2. ZC-Approval (use existing non-empty values or derive from Status + Approval timestamps)
+    zc_col = next(
+        (c for c in out.columns if str(c).strip().lower() in ("zc-approval", "zc approval")),
+        None,
+    )
+    if zc_col is not None and any(not _is_missing_cell(v) for v in out[zc_col].tolist()):
+        zc_values = [str(v).strip() if not _is_missing_cell(v) else "Missing" for v in out[zc_col].tolist()]
+        if zc_col != "ZC-Approval":
+            out = out.drop(columns=[zc_col])
+        out["ZC-Approval"] = pd.Series(zc_values, index=out.index, dtype="object")
+    else:
+        status_list = out["Status"].tolist() if "Status" in out.columns else [None] * n_rows
+        app_req_list = out["Approval Requested At Time"].tolist() if "Approval Requested At Time" in out.columns else [None] * n_rows
+        app_acc_list = out["Approval Accepted At Time"].tolist() if "Approval Accepted At Time" in out.columns else [None] * n_rows
+        cet_req_list = out["CET Approval Requested At Time"].tolist() if "CET Approval Requested At Time" in out.columns else [None] * n_rows
+        cet_acc_list = out["CET Approval Accepted At Time"].tolist() if "CET Approval Accepted At Time" in out.columns else [None] * n_rows
+
+        zc_vals: list[str] = []
+        for st_v, a_req, a_acc, c_req, c_acc in zip(status_list, app_req_list, app_acc_list, cet_req_list, cet_acc_list):
+            st_upper = "" if _is_missing_cell(st_v) else str(st_v).strip().upper()
+            if st_upper == "PENDING APPROVAL":
+                zc_vals.append("Pending ZC Approval")
+            elif st_upper == "PENDING CET APPROVAL":
+                zc_vals.append("Pending CET Approval")
+            elif not _is_missing_cell(c_acc):
+                zc_vals.append("CET Approved")
+            elif not _is_missing_cell(c_req):
+                zc_vals.append("Pending CET Approval")
+            elif not _is_missing_cell(a_acc):
+                zc_vals.append("ZC Approved")
+            elif not _is_missing_cell(a_req):
+                zc_vals.append("Pending ZC Approval")
+            else:
+                zc_vals.append("No Approval / N/A")
+        out["ZC-Approval"] = pd.Series(zc_vals, index=out.index, dtype="object")
+
+    # 3. Data Quality flags (Unmapped / Missing detection)
+    charger_vals = out["Charger"].tolist() if "Charger" in out.columns else [None] * n_rows
+    assignee_vals = out["Assigned To"].tolist() if "Assigned To" in out.columns else [None] * n_rows
+    cat_vals = out["Issue Category"].tolist() if "Issue Category" in out.columns else [None] * n_rows
+
+    has_station_col = "Station" in out.columns
+    has_location_col = "Location" in out.columns
+    has_charger_col = "Charger" in out.columns
+    has_assignee_col = "Assigned To" in out.columns
+    has_cat_col = "Issue Category" in out.columns
+
+    quality_labels: list[str] = []
+    for z, st_v, loc_v, chg_v, asg_v, cat_v in zip(
+        resolved_zones, station_vals, location_vals, charger_vals, assignee_vals, cat_vals
+    ):
+        issues: list[str] = []
+        if _is_missing_cell(z) or z in ("Unmapped", "Missing"):
+            issues.append("Unmapped Zone")
+        if has_station_col and _is_missing_cell(st_v):
+            issues.append("Missing Station")
+        if has_location_col and _is_missing_cell(loc_v):
+            issues.append("Missing Location")
+        if has_charger_col and _is_missing_cell(chg_v):
+            issues.append("Missing Charger")
+        if has_assignee_col and _is_missing_cell(asg_v):
+            issues.append("Missing Assigned To")
+        if has_cat_col and _is_missing_cell(cat_v):
+            issues.append("Missing Issue Category")
+        quality_labels.append(", ".join(issues) if issues else "Complete (Clean)")
+
+    out["Data Quality"] = pd.Series(quality_labels, index=out.index, dtype="object")
+    return out
 
 
 def init_oms_dashboard_state() -> None:
@@ -595,6 +786,20 @@ def render_oms_dashboard_main() -> None:
     csv_payload = export_oms_date_only_csv(target_base_df)
     xlsx_payload = export_oms_date_only_excel(target_base_df)
 
+    enrich_input_df = base_df.copy()
+    raw_df = st.session_state.get("oms_dash_raw_df")
+    if isinstance(raw_df, pd.DataFrame) and len(raw_df) == len(enrich_input_df):
+        for raw_col in raw_df.columns:
+            raw_col_lower = str(raw_col).strip().lower()
+            if raw_col_lower == "zone" and not any(str(c).strip().lower() == "zone" for c in enrich_input_df.columns):
+                enrich_input_df["Zone"] = raw_df[raw_col].tolist()
+            elif raw_col_lower in ("zc-approval", "zc approval") and not any(
+                str(c).strip().lower() in ("zc-approval", "zc approval") for c in enrich_input_df.columns
+            ):
+                enrich_input_df["ZC-Approval"] = raw_df[raw_col].tolist()
+
+    dash_df = enrich_oms_dashboard_df(enrich_input_df)
+
     col_title, col_csv, col_xlsx = st.columns([2.6, 1.2, 1.2])
     with col_title:
         st.markdown(
@@ -677,12 +882,12 @@ def render_oms_dashboard_main() -> None:
             _reset_oms_dashboard_filters()
             st.rerun()
 
-    col_f1, col_f2, col_f3, col_f4, col_f5 = st.columns(5)
+    col_f1, col_f2, col_f3, col_f4 = st.columns(4)
 
     def _clean_options(col_name: str) -> list[str]:
-        if col_name not in base_df.columns:
+        if col_name not in dash_df.columns:
             return []
-        vals = base_df[col_name].dropna().astype(str).str.strip()
+        vals = dash_df[col_name].dropna().astype(str).str.strip()
         return sorted({v for v in vals if v != ""})
 
     with col_f1:
@@ -696,6 +901,16 @@ def render_oms_dashboard_main() -> None:
         )
 
     with col_f2:
+        zc_opts = _clean_options("ZC-Approval")
+        selected_zc = st.multiselect(
+            "ZC-Approval",
+            zc_opts,
+            key="oms_dash_filter_zc",
+            placeholder="All ZC-Approval" if zc_opts else "No ZC-Approval column",
+            disabled=len(zc_opts) == 0,
+        )
+
+    with col_f3:
         status_opts = _clean_options("Status")
         selected_statuses = st.multiselect(
             "Status",
@@ -705,7 +920,7 @@ def render_oms_dashboard_main() -> None:
             disabled=len(status_opts) == 0,
         )
 
-    with col_f3:
+    with col_f4:
         priority_opts = _clean_options("Priority")
         selected_priorities = st.multiselect(
             "Priority",
@@ -715,7 +930,9 @@ def render_oms_dashboard_main() -> None:
             disabled=len(priority_opts) == 0,
         )
 
-    with col_f4:
+    col_f5, col_f6, col_f7 = st.columns(3)
+
+    with col_f5:
         cat_opts = _clean_options("Issue Category")
         selected_categories = st.multiselect(
             "Issue Category",
@@ -725,7 +942,7 @@ def render_oms_dashboard_main() -> None:
             disabled=len(cat_opts) == 0,
         )
 
-    with col_f5:
+    with col_f6:
         sla_opts = _clean_options(sla_col_name)
         selected_sla = st.multiselect(
             "SLA Breached",
@@ -735,7 +952,32 @@ def render_oms_dashboard_main() -> None:
             disabled=len(sla_opts) == 0,
         )
 
-    filtered_df = base_df.copy()
+    with col_f7:
+        dq_series = dash_df["Data Quality"].fillna("Complete (Clean)").astype(str)
+        dq_opts: list[str] = []
+        if (dq_series == "Complete (Clean)").any():
+            dq_opts.append("Complete (Clean)")
+        if (dq_series != "Complete (Clean)").any():
+            dq_opts.append("Any Unmapped / Missing")
+        for issue_tag in (
+            "Unmapped Zone",
+            "Missing Station",
+            "Missing Location",
+            "Missing Charger",
+            "Missing Assigned To",
+            "Missing Issue Category",
+        ):
+            if dq_series.str.contains(issue_tag, regex=False).any():
+                dq_opts.append(issue_tag)
+        selected_quality = st.multiselect(
+            "Data Quality (Unmapped / Missing)",
+            dq_opts,
+            key="oms_dash_filter_quality",
+            placeholder="All Data (Clean + Unmapped/Missing)",
+            disabled=len(dq_opts) == 0,
+        )
+
+    filtered_df = dash_df.copy()
 
     if selected_pill and selected_pill.startswith("Open / Active"):
         f_status = _normalized_upper_series(filtered_df, "Status")
@@ -752,6 +994,7 @@ def render_oms_dashboard_main() -> None:
 
     for col_name, selected_vals in (
         ("Zone", selected_zones),
+        ("ZC-Approval", selected_zc),
         ("Status", selected_statuses),
         ("Priority", selected_priorities),
         ("Issue Category", selected_categories),
@@ -760,6 +1003,18 @@ def render_oms_dashboard_main() -> None:
         if selected_vals and col_name in filtered_df.columns:
             col_clean = filtered_df[col_name].fillna("").astype(str).str.strip()
             filtered_df = filtered_df[col_clean.isin(selected_vals)]
+
+    if selected_quality:
+        cur_dq = filtered_df["Data Quality"].fillna("Complete (Clean)").astype(str)
+        dq_mask = pd.Series(False, index=filtered_df.index)
+        for q_opt in selected_quality:
+            if q_opt == "Complete (Clean)":
+                dq_mask |= cur_dq == "Complete (Clean)"
+            elif q_opt == "Any Unmapped / Missing":
+                dq_mask |= cur_dq != "Complete (Clean)"
+            else:
+                dq_mask |= cur_dq.str.contains(q_opt, regex=False)
+        filtered_df = filtered_df[dq_mask]
 
     if search_val:
         q = search_val.lower()
@@ -776,6 +1031,8 @@ def render_oms_dashboard_main() -> None:
         active_filters.append(f"Preset: {selected_pill.split('(')[0].strip()}")
     if selected_zones:
         active_filters.append(f"Zone: {', '.join(selected_zones)}")
+    if selected_zc:
+        active_filters.append(f"ZC-Approval: {', '.join(selected_zc)}")
     if selected_statuses:
         active_filters.append(f"Status: {', '.join(selected_statuses)}")
     if selected_priorities:
@@ -784,8 +1041,21 @@ def render_oms_dashboard_main() -> None:
         active_filters.append(f"Category: {', '.join(selected_categories)}")
     if selected_sla:
         active_filters.append(f"SLA: {', '.join(selected_sla)}")
+    if selected_quality:
+        active_filters.append(f"Data Quality: {', '.join(selected_quality)}")
     if search_val:
         active_filters.append(f"Search: '{search_val}'")
+
+    dq_all = dash_df["Data Quality"].fillna("Complete (Clean)").astype(str)
+    clean_total = int((dq_all == "Complete (Clean)").sum())
+    unmapped_zone_total = int(dq_all.str.contains("Unmapped Zone", regex=False).sum())
+    issue_total = total_count - clean_total
+    if issue_total > 0:
+        st.caption(
+            f"Data Quality Overview: {clean_total:,} Complete (Clean) | "
+            f"{issue_total:,} with Missing/Unmapped Fields ({unmapped_zone_total:,} Unmapped Zone). "
+            f"Use the 'Data Quality' filter above to isolate or hide them."
+        )
 
     is_filtered = len(active_filters) > 0 or len(filtered_df) < total_count
     if is_filtered:
@@ -1187,6 +1457,103 @@ def render_oms_dashboard_main() -> None:
                     st.altair_chart(chart_station, width="stretch")
                 else:
                     st.info("No hold aging or station data matching current filters.")
+
+        col_c5, col_c6 = st.columns(2)
+
+        with col_c5:
+            st.markdown(
+                """
+                <div style="font-weight: 700; font-size: 1rem; color: #0F172A; margin-bottom: 2px;">Tickets by Zone &amp; SLA Status</div>
+                <div style="font-size: 0.82rem; color: #64748B; margin-bottom: 8px;">Regional ticket volume (derived from Station/Location when Zone is not in raw dump) colored by SLA breach status.</div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if "Zone" in filtered_df.columns and len(filtered_df) > 0:
+                z_df = filtered_df.copy()
+                z_df["Zone_Clean"] = z_df["Zone"].fillna("Unmapped").astype(str).str.strip().replace("", "Unmapped")
+                if sla_col_name in z_df.columns:
+                    z_df["SLA_Clean"] = z_df[sla_col_name].fillna("Unknown").astype(str).str.strip().replace("", "Unknown")
+                    zone_chart_df = z_df.groupby(["Zone_Clean", "SLA_Clean"]).size().reset_index(name="Tickets")
+                    chart_zone = (
+                        alt.Chart(zone_chart_df)
+                        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                        .encode(
+                            x=alt.X("Zone_Clean:N", sort="-y", title="Zone", axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y("Tickets:Q", title="Tickets"),
+                            color=alt.Color(
+                                "SLA_Clean:N",
+                                title="SLA Breached",
+                                scale=alt.Scale(
+                                    domain=["Yes", "No", "Unknown"],
+                                    range=["#F87171", "#34D399", "#94A3B8"],
+                                ),
+                            ),
+                            tooltip=[
+                                alt.Tooltip("Zone_Clean:N", title="Zone"),
+                                alt.Tooltip("SLA_Clean:N", title="SLA Breached"),
+                                alt.Tooltip("Tickets:Q", title="Tickets"),
+                            ],
+                        )
+                        .properties(height=280)
+                    )
+                else:
+                    zone_chart_df = z_df.groupby("Zone_Clean").size().reset_index(name="Tickets")
+                    chart_zone = (
+                        alt.Chart(zone_chart_df)
+                        .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3, color="#60A5FA")
+                        .encode(
+                            x=alt.X("Zone_Clean:N", sort="-y", title="Zone", axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y("Tickets:Q", title="Tickets"),
+                            tooltip=[
+                                alt.Tooltip("Zone_Clean:N", title="Zone"),
+                                alt.Tooltip("Tickets:Q", title="Tickets"),
+                            ],
+                        )
+                        .properties(height=280)
+                    )
+                st.altair_chart(chart_zone, width="stretch")
+            else:
+                st.info("No zone data matching current filters.")
+
+        with col_c6:
+            st.markdown(
+                """
+                <div style="font-weight: 700; font-size: 1rem; color: #0F172A; margin-bottom: 2px;">ZC-Approval Breakdown by Zone</div>
+                <div style="font-size: 0.82rem; color: #64748B; margin-bottom: 8px;">Ticket distribution across ZC &amp; CET approval stages grouped by Zone.</div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if "ZC-Approval" in filtered_df.columns and len(filtered_df) > 0:
+                zc_df = filtered_df.copy()
+                zc_df["ZC_Clean"] = zc_df["ZC-Approval"].fillna("Missing").astype(str).str.strip().replace("", "Missing")
+                zc_df["Zone_Clean"] = (
+                    zc_df["Zone"].fillna("Unmapped").astype(str).str.strip().replace("", "Unmapped")
+                    if "Zone" in zc_df.columns
+                    else "Unmapped"
+                )
+                zc_chart_df = zc_df.groupby(["ZC_Clean", "Zone_Clean"]).size().reset_index(name="Tickets")
+                chart_zc = (
+                    alt.Chart(zc_chart_df)
+                    .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+                    .encode(
+                        x=alt.X("ZC_Clean:N", sort="-y", title="ZC-Approval Status", axis=alt.Axis(labelAngle=-15)),
+                        y=alt.Y("Tickets:Q", title="Tickets"),
+                        color=alt.Color(
+                            "Zone_Clean:N",
+                            title="Zone",
+                            scale=alt.Scale(range=["#F87171", "#FBBF24", "#34D399", "#60A5FA", "#818CF8", "#94A3B8"]),
+                        ),
+                        tooltip=[
+                            alt.Tooltip("ZC_Clean:N", title="ZC-Approval"),
+                            alt.Tooltip("Zone_Clean:N", title="Zone"),
+                            alt.Tooltip("Tickets:Q", title="Tickets"),
+                        ],
+                    )
+                    .properties(height=280)
+                )
+                st.altair_chart(chart_zc, width="stretch")
+            else:
+                st.info("No ZC-Approval data matching current filters.")
 
     with tab2:
         st.subheader("Repetitive Issues & Root Cause Hotspots")
@@ -1633,8 +2000,9 @@ def render_oms_dashboard_main() -> None:
         st.caption("Key operational fields and calculated turnaround/hold-day deltas for matching OMS tickets.")
 
         tracker_cols = [c for c in _TRACKER_PRIORITY_COLUMNS if c in filtered_df.columns]
-        if not tracker_cols:
-            tracker_cols = list(filtered_df.columns)
+        has_raw_priority_col = any(c in base_df.columns for c in tracker_cols)
+        if not tracker_cols or not has_raw_priority_col:
+            tracker_cols = list(base_df.columns)
         tracker_df = _insert_row_number_column(_sanitize_for_dataframe(filtered_df[tracker_cols]))
 
         st.dataframe(
@@ -1646,8 +2014,8 @@ def render_oms_dashboard_main() -> None:
 
     with tab5:
         st.subheader("Converted date_only Schema")
-        tab5_base = standardize_to_target_42(base_df) if is_full_raw_oms_dump(base_df) else base_df
-        tab5_filtered = standardize_to_target_42(filtered_df) if is_full_raw_oms_dump(filtered_df) else filtered_df
+        tab5_base = target_base_df
+        tab5_filtered = target_base_df.loc[filtered_df.index]
 
         if is_filtered:
             st.caption(

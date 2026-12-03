@@ -85,6 +85,8 @@ TARGET_OMS_COLUMNS: tuple[str, ...] = (
     "CET Approval Accepted At Time",
     "CET Approval Time taken (Days)",
     "Resolution Note",
+    "Zone",
+    "Zc-Approval",
 )
 
 EXCLUDED_OMS_RAW_COLUMNS: tuple[str, ...] = (
@@ -120,6 +122,10 @@ def standardize_to_target_42(df: pd.DataFrame) -> pd.DataFrame:
         elif c_clean in ("sla breached as per oms", "sla breached", "sla breach as per oms"):
             if "SLA Breached As per OMS" not in out.columns or c == "SLA Breached As per OMS":
                 col_map[c] = "SLA Breached As per OMS"
+        elif c_clean == "zone":
+            col_map[c] = "Zone"
+        elif c_clean in ("zc-approval", "zc approval"):
+            col_map[c] = "Zc-Approval"
 
     if col_map:
         out = out.rename(columns=col_map)

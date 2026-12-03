@@ -1380,14 +1380,18 @@ class TestOMSConverter(unittest.TestCase):
             "Approval Accepted At Time": "26 Nov 2026, 03:00:00 PM",
             "CET Approval Requested At Time": "26 Nov 2026, 03:15:00 PM",
             "CET Approval Accepted At Time": "26 Nov 2026, 04:00:00 PM",
+            "Zone": "West",
+            "Zc-Approval": "Prasun Mishra",
         }
         df_raw = pd.DataFrame([raw_row])
         self.assertTrue(is_full_raw_oms_dump(df_raw))
 
         converted = convert_oms_to_date_only(df_raw, today_date=date(2026, 11, 27))
 
-        self.assertEqual(len(converted.columns), 43)
+        self.assertEqual(len(converted.columns), 45)
         self.assertEqual(list(converted.columns), list(TARGET_OMS_COLUMNS))
+        self.assertEqual(converted.loc[0, "Zone"], "West")
+        self.assertEqual(converted.loc[0, "Zc-Approval"], "Prasun Mishra")
 
         for excluded in EXCLUDED_OMS_RAW_COLUMNS:
             self.assertNotIn(excluded, converted.columns)
